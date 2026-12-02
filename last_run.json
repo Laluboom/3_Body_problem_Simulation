@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-01",
+  "date": "2026-12-02",
   "tier": "04_early_stage_and_ideas",
   "selected_by": "daily routine, weighted random",
   "files_inspected": [
@@ -12,90 +12,107 @@
     ".gitignore",
     "todo.md",
     "reference.md",
-    "last_run.json",
-    "/home/laluboom/repos/_INDEX.md"
+    "git log --oneline -30",
+    "git log -5 --stat",
+    "git log -- formulas.py Position_Vector_Subtraction.java matplotlib_guide.py"
   ],
   "issues_confirmed": [
     {
-      "location": "Runge_kutta.py:88-100",
-      "issue": "Position advances 1.5x per step. The RK stages leave planet.x/y/z at x_backup + v*dt/2 (lines 91-93) and the backup is never restored; line 100 then calls update_position(planet, dt), adding v*dt on top. Isolated with gravity absent: one free body, v=1, dt=0.01, one runge_kutta_step call -> x = 0.0150, not 0.0100. Exactly 1.5x.",
-      "severity": "critical"
+      "where": "Runge_kutta.py:62-106",
+      "issue": "RK4 stage pairing is off by one. Line 68 captures v1 AFTER the velocity was advanced by k1*dt/2, so v1 is RK4's stage-2 velocity; line 82 v2 is stage 3; line 96 v3 is stage 4; line 102 v4 is the final averaged velocity, not a stage velocity. The position update at lines 104-106 computes (kv2 + 2*kv3 + 2*kv4 + v_next)*dt/6 where RK4 requires (v0 + 2*kv2 + 2*kv3 + kv4)*dt/6. Weights still sum to 6, so the scheme is consistent but only first order.",
+      "measured": "Energy-drift convergence order on the Chenciner-Montgomery figure-eight: repo 1.38 and 1.14 (dt 0.02->0.01->0.005) vs 5.03 for a correct per-body RK4 and 5.00 for a correct synchronized RK4. One period at dt=0.001: repo closure 4.556e-02 / energy drift 7.960e-03; correct RK4 closure 1.093e-04 / drift 1.570e-14.",
+      "method": "Imported Runge_kutta.py verbatim with a stubbed matplotlib, ran rk.simulate() on the figure-eight, compared against a textbook RK4 reference implemented independently."
     },
     {
-      "location": "Runge_kutta.py:88-93",
-      "issue": "Stage-4 setup uses dt/2, so k4 is evaluated at the midpoint instead of the endpoint. RK4 requires the full dt.",
-      "severity": "high"
+      "where": "Runge_kutta.py:65-67, 79-81",
+      "issue": "Stage force-sampling positions are also shifted. Line 65-67 samples k2's force at x0 + (v0 + k1*dt/2)*dt/2; RK4 samples it at x0 + v0*dt/2. Lines 79-81 sample k3 at x0 + kv3*dt/2 instead of x0 + kv2*dt/2.",
+      "measured": "Correcting the pairing (and nothing else) raises the observed order from ~1.1 to 5.03 and drops energy drift at dt=0.001 from 7.96e-03 to 9.316e-15."
     },
     {
-      "location": "Runge_kutta.py:100",
-      "issue": "Position is advanced with the end-of-step velocity rather than the RK4-weighted average of the four stage velocities, capping position accuracy at first order regardless of the velocity update.",
-      "severity": "high"
+      "where": "Runge_kutta.py:121-123",
+      "issue": "simulate() steps each body with runge_kutta_step and commits its new position before the next body is stepped, so bodies compute forces against partially-advanced neighbours. Pair forces are no longer equal and opposite and total momentum is not conserved.",
+      "measured": "Shipped demo config (masses 1,3,4; dt=0.01; t=1.0; |P0|=5.0990): momentum drift 3.892e+01 on HEAD, 3.488e-02 with the stage pairing fixed, 6.793e-15 with synchronized stages."
     },
     {
-      "location": "Runge_kutta.py:115-117",
-      "issue": "simulate() steps one planet at a time and each step commits that planet's new position before the next is stepped, so planet_B sees planet_A's already-advanced position. Pair forces are not equal and opposite. Measured on the shipped config (dt=0.01, t=1.0): total momentum drift 0.727 against |P| = 5.099 (14%); 0.109 (2%) once the position bug is fixed.",
-      "severity": "high"
+      "where": "commit bf77315 (Runge_kutta.py:51-108)",
+      "issue": "The 2026-11-01 fix's self-verification was insufficient: it tested a single free body at zero force, where the stage weights sum to 6 under both the correct and the incorrect weighting, so the test passes for any weighting. Its claimed payoff (closure 1.3e-03, energy drift 2.8e-10) is not what HEAD delivers.",
+      "measured": "HEAD actually delivers closure 4.556e-02 and energy drift 7.960e-03 at dt=0.001 on the figure-eight."
     },
     {
-      "location": "Runge_kutta.py:122",
-      "issue": "ax.clear() runs every frame and set_xlim/set_ylim/set_zlim are never called anywhere in the file (grep: zero occurrences), so matplotlib autoscales each frame. Ticks are also stripped at lines 141-143, removing the only cue that the frame rescaled.",
-      "severity": "medium"
+      "where": "Runge_kutta.py:163-184",
+      "issue": "Demo config, figure, FuncAnimation and plt.show() are all at module top level, so importing the module starts the animation. The physics cannot be tested without matplotlib and a display.",
+      "measured": "matplotlib is not installed in the review environment (ModuleNotFoundError), so `python3 Runge_kutta.py` fails at line 2 before reaching any physics. Measuring anything required injecting a fake matplotlib into sys.modules."
     },
     {
-      "location": "Runge_kutta.py:158-163",
-      "issue": "The shipped planets list has total momentum P = (3, 1, 4) and total mass 8, so v_com = (0.375, 0.125, 0.5), |v_com| = 0.637. Over t=8 the centre of mass alone travels 5.1 units while pair separations stay 0.4-1.4, so the triple coasts out of frame.",
-      "severity": "medium"
+      "where": "Runge_kutta.py:182, 184",
+      "issue": "plt.show() is called twice; grep -c confirms 2 occurrences. The second is a no-op."
     },
     {
-      "location": "Runge_kutta.py:120,171",
-      "issue": "animate() hardcodes dt = 0.01 and FuncAnimation requests frames=range(100), so the animation covers t_end = 1.0 -- 16% of one figure-eight period (T = 6.32591398, which needs ~633 frames at this dt).",
-      "severity": "low"
+      "where": "Runge_kutta.py:128, 147-149",
+      "issue": "ax.clear() runs every frame and set_xlim/set_ylim/set_zlim appear zero times in the file (grep -c = 0), so matplotlib autoscales each frame. Ticks are stripped at lines 147-149, removing the only visual cue that the frame rescaled."
     },
     {
-      "location": "formulas.py:16-24,45-46,3",
-      "issue": "Abandoned earlier draft. runge_kutta_step_1/2 are empty stubs that return nothing; runge_kutta_step_1 takes force as a scalar and divides by mass. The module prints on import (lines 45-46) and still defines G = 6.67408e-11 (line 3), now contradicting Runge_kutta.py:37.",
-      "severity": "low"
+      "where": "Runge_kutta.py:45",
+      "issue": "gravitational_force divides by distance_squared with no softening term, so coincident bodies raise ZeroDivisionError. Reachable, not theoretical: the shipped demo config reaches a min pair separation of 0.117 over t=0..8 (forces ~70x their initial magnitude) under a correct integrator."
     },
     {
-      "location": "Runge_kutta.py:161-162",
-      "issue": "earth and mars are constructed but never added to the planets list at line 163. Both also sit on the +x axis with velocity purely along +x (radial, not tangential), so they would fly straight outward rather than orbit.",
-      "severity": "low"
+      "where": "Runge_kutta.py:167-169",
+      "issue": "earth and mars are constructed but never added to the planets list at line 169. Both are placed on the +x axis with velocity purely along +x (radial), so they would fly outward rather than orbit, and SI magnitudes cannot share dt=0.01 s with the toy bodies."
     },
     {
-      "location": "Runge_kutta.py:115,119",
-      "issue": "simulate() and animate() both take a 'method' parameter that is never read in either body; vestige of an intended Euler-vs-RK4 comparison.",
-      "severity": "low"
+      "where": "Runge_kutta.py:121, 125",
+      "issue": "The `method` parameter on simulate() and animate() is accepted and threaded through but never read; vestige of an unbuilt Euler-vs-RK4 comparison."
     },
     {
-      "location": "Runge_kutta.py:176-178",
-      "issue": "plt.show() is called twice; the second call is a no-op.",
-      "severity": "low"
+      "where": "formulas.py:3, 16-24, 45-46",
+      "issue": "Dead first draft. G = 6.67408e-11 at line 3 contradicts Runge_kutta.py:37 (G = 1.0). runge_kutta_step_1/2 at lines 16-24 are stubs that `return` nothing, and runge_kutta_step_1 treats `force` as a scalar. Lines 45-46 print on import. git log on this path returns only e333961."
     },
     {
-      "location": "README.md:35",
-      "issue": "Documents 'python Runge_kutta.py' with no install step, but this machine's system Python has neither matplotlib nor pip (python3 -m pip -> No module named pip), so the documented command exits with ModuleNotFoundError.",
-      "severity": "low"
+      "where": "todo.md (2026-11-01 revision)",
+      "issue": "Prior review's claim that the demo config is 'a bounded, cyclic-symmetric equilateral triple' with pair separations 'identical to 9 decimal places' is false.",
+      "measured": "Under a correct integrator at dt=0.001 the three pair separations are 1.117857 / 1.121958 / 1.137385 at t=1 (spread 1.95e-02, not 1e-09) and 5.0477 / 0.2169 / 4.8715 at t=6. Subtracting v_com does not bound it: in the COM frame a body reaches x=11.07, y=-10.89 by t=8. The triple disrupts."
     }
   ],
-  "measurements": {
-    "shipped_config_energy_drift_t1": "145.6%",
-    "shipped_config_momentum_drift_t1": "0.727 of |P| = 5.099",
-    "figure_eight_closure_today": 2.946,
-    "figure_eight_energy_drift_today": "44.9%",
-    "figure_eight_closure_with_position_fix": 0.001278,
-    "figure_eight_closure_with_both_fixes": 0.000109,
-    "figure_eight_energy_drift_with_both_fixes": "2.0e-14",
-    "note": "All measured by transcribing Runge_kutta.py:11-117 verbatim into a dependency-free script; matplotlib is not installed and pip is unavailable, so the animation itself could not be run."
-  },
   "browser_checked": false,
+  "browser_note": "Not a web project. Could not view the animation either: matplotlib is absent from the review environment, so the script cannot run. All measurements were made by importing the repo's own physics functions with a stubbed matplotlib and comparing against an independently written RK4 reference.",
   "proposed_tasks": [
-    "[BUG] Restore the position backup in runge_kutta_step, use full dt for stage 4, and advance position with the RK4-weighted velocity (Runge_kutta.py:88-100) -- closure 2.95 -> 1.3e-03",
-    "[BUG] Advance all three bodies from the same state: four synchronized sweeps, one commit (Runge_kutta.py:115-117) -- restores exact momentum conservation",
-    "[TEST] Adopt the Chenciner-Montgomery figure-eight closure test as the definition of working, with thresholds that the position fix alone does not accidentally fail",
-    "[QUICK WIN ~15min] Pin the axis limits in animate() and subtract v_com from the shipped initial velocities (Runge_kutta.py:122, 158-163)",
-    "[CHORE] Delete formulas.py, Position_Vector_Subtraction.java, matplotlib_guide.py, the unused earth/mars bodies, the unread method parameter, and the duplicate plt.show()"
+    {
+      "rank": 1,
+      "kind": "QUICK WIN ~15min",
+      "title": "Guard the module-level demo behind if __name__ == '__main__' and drop the duplicate plt.show()",
+      "anchor": "Runge_kutta.py:163-184, :182, :184",
+      "why": "Prerequisite for any test: the physics currently cannot be imported without matplotlib and a display."
+    },
+    {
+      "rank": 2,
+      "kind": "TEST",
+      "title": "Add test_figure_eight.py asserting closure and energy drift over one period, with today's measured numbers as the baseline",
+      "anchor": "new file; constants and thresholds in todo.md task 2",
+      "why": "The absence of any test is why two successive integrator fixes shipped without anyone noticing they did not work. Gate: closure < 5e-3 and energy drift < 1e-12 fail on HEAD, pass after task 3."
+    },
+    {
+      "rank": 3,
+      "kind": "BUG",
+      "title": "Fix the off-by-one RK4 stage pairing: capture each stage velocity before overwriting, and use v0 as the first term of the position sum",
+      "anchor": "Runge_kutta.py:62-106",
+      "why": "The real root cause both previous fixes missed. Verified fix raises order from ~1.1 to 5.03 and cuts energy drift from 7.96e-03 to 9.3e-15 at dt=0.001. One function, ~15 lines."
+    },
+    {
+      "rank": 4,
+      "kind": "BUG",
+      "title": "Advance all bodies from the same state: four synchronized stage sweeps, then one commit",
+      "anchor": "Runge_kutta.py:121-123",
+      "why": "Restores exact momentum conservation (drift 3.49e-02 -> 6.79e-15) and cuts closure 10x. A per-body integrator cannot be correct for a coupled system."
+    },
+    {
+      "rank": 5,
+      "kind": "CHORE",
+      "title": "Delete formulas.py, Position_Vector_Subtraction.java, matplotlib_guide.py, the unused earth/mars bodies and the dead `method` argument; strike the false equilateral-triple claim from the docs",
+      "anchor": "formulas.py, Position_Vector_Subtraction.java, matplotlib_guide.py, Runge_kutta.py:167-169, :121, :125",
+      "why": "~110 lines of first-draft residue untouched since e333961, including a contradictory G. The false claim about the demo config would mislead the next reviewer."
+    }
   ],
   "verdict": "REVIVE",
-  "verdict_rationale": "This is not a stub dressed up as a project: Runge_kutta.py is 178 lines of hand-written physics that matches the repo name, and the previous review's one-line G fix landed and worked. The remaining gap between 'stub' and 'working' is one function plus one loop restructure, and 'working' is now a number rather than an opinion -- the figure-eight closure test takes it from 2.95 to 1.1e-04. Measured: the position fix alone buys 99.96% of the win. That is one session, not a roadmap.",
-  "next_review": "2026-11-11"
+  "verdict_rationale": "This is not a markdown-only stub. Runge_kutta.py is ~185 lines of real, wired-together physics and animation, and the gap between 'wrong' and 'correct' is one 15-line function plus one loop restructure, both verified by measurement today. But this is the third consecutive REVIVE and the second shipped fix that did not work, so the plan has changed: the test now ranks above the fix. If the next session ships task 3 and the figure-eight test still fails the 5e-3 / 1e-12 gate, downgrade to PARK rather than REVIVE a fourth time.",
+  "next_review": "2026-12-12"
 }

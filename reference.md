@@ -1,74 +1,73 @@
 # Reference — 3 Body Problem Simulation
 
-## Purpose
-A 3D gravitational N-body simulation: Newtonian pair forces between `Planet` objects,
-integrated forward and drawn as a live matplotlib animation with orbit trails. Geometric
-units (`G = 1`), not SI.
+**What it is:** a ~185-line single-file Newtonian N-body simulation in 3D with a
+hand-rolled Runge–Kutta integrator and a matplotlib 3D animation. Not a stub — the
+physics, the integrator and the animation all exist and are wired together. Reviewed
+2026-12-02.
 
-## Stack
-Python 3 (tested against 3.14.4) · `matplotlib` (3D axes + `FuncAnimation`) · `math`.
-No numpy.
+**State:** runs, animates, and is **numerically wrong**. The integrator is first-order
+(measured convergence order ≈ 1.1–1.4) despite being written as RK4, and momentum is not
+conserved. See `todo.md` for the measured table and the root cause.
 
-## Entry point
+## Layout
+
+| path | what it is |
+|---|---|
+| `Runge_kutta.py` | the whole project: `Planet`, forces, `runge_kutta_step`, `simulate`, `animate`, demo config, animation |
+| `formulas.py` | dead first draft. Prints on import. `G = 6.67408e-11`, contradicting `Runge_kutta.py:37` |
+| `Position_Vector_Subtraction.java` | dead. Java vector class, unused by the Python |
+| `matplotlib_guide.py` | dead. 17-line matplotlib 3D scratch pad |
+| `requirements.txt` | one line: `matplotlib` |
+
+Only `Runge_kutta.py` is live. The other three have not been touched since the initial
+commit (`e333961`).
+
+## How to run
+
 ```bash
-python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+pip install -r requirements.txt     # matplotlib; not installed in the review env
 python3 Runge_kutta.py
 ```
-The venv step is not optional on this machine: the system Python has neither `matplotlib`
-nor `pip` (`python3 -m pip` → `No module named pip`), so the bare `python Runge_kutta.py`
-in `README.md:35` exits with `ModuleNotFoundError: No module named 'matplotlib'`.
-Still true as of 2026-11-01.
 
-## Key files
-| File | Role |
-|------|------|
-| `Runge_kutta.py` | The project. `Planet`, force calc, integrator, animation (179 lines) |
-| `formulas.py` | Abandoned earlier draft; RK helpers are empty stubs, prints on import |
-| `matplotlib_guide.py` | Matplotlib 3D scratch file, not imported by anything |
-| `Position_Vector_Subtraction.java` | Standalone Java vector class, unused |
+Opens a matplotlib window and animates 100 frames at `dt = 0.01` (`Runge_kutta.py:126`,
+`:177`), i.e. **t_end = 1.0** time units. Needs a display.
 
-## Current state — gravity is on, the integrator is wrong
-Measured 2026-11-01 by transcribing the integrator verbatim and running it in pure Python
-(no matplotlib needed). The 2026-09-30 `G = 1.0` fix landed in `10dd819`, so the old
-"three straight lines" finding is **resolved** — and the real defects are now visible.
+Caveat: the demo config, the figure, `FuncAnimation` and `plt.show()` all live at module
+top level (lines 163-184), so importing the module *starts the animation*. The physics
+cannot currently be exercised without matplotlib and a display — `todo.md` task 1.
 
-Shipped config, dt=0.01, 100 frames (t=1.0): relative energy drift **145.6%**, total
-momentum drift **0.727** against `|P| = 5.099` (**14%**).
+## Physics as written
 
-Three confirmed defects, in value order:
+- `G = 1.0` (`Runge_kutta.py:37`) — dimensionless units. Was `1e-11` until `10dd819`.
+- `gravitational_force` (`:39-49`) — plain Newtonian 1/r², **no softening**. Divides by
+  `distance_squared` at line 45, so coincident bodies raise `ZeroDivisionError`. The
+  shipped demo reaches a min pair separation of 0.117 (forces ~70× their initial value),
+  so this is reachable, not theoretical.
+- `runge_kutta_step` (`:51-108`) — four force evaluations per body per step, but the
+  stage velocities are captured one slot late and the position sum omits `v0`. First
+  order in practice.
+- `simulate` (`:121-123`) — steps bodies **sequentially**, committing each before the
+  next, so bodies see partially-advanced neighbours. Breaks momentum conservation.
+- `method` argument on `simulate`/`animate` is never read — leftover from an intended
+  Euler-vs-RK4 comparison that was never built.
 
-- **Position advances 1.5× per step** — `Runge_kutta.py:88-100`. The RK stages leave
-  position at `x_backup + v*dt/2` and line 100 adds `v*dt` on top without restoring the
-  backup. Isolated: one free body, `v=1`, `dt=0.01`, one step → `x = 0.0150`, not 0.0100.
-  Same block: stage 4 is set up with `dt/2`, so `k4` is sampled at the midpoint not the
-  endpoint; and position uses the end-of-step velocity, not the RK4-weighted average.
-- **Bodies advance sequentially, not simultaneously** — `Runge_kutta.py:115-117`. Each
-  body reacts to its predecessors' already-committed positions, so pair forces are not
-  equal and opposite and momentum is not conserved.
-- **The frame hides the motion** — `ax.clear()` every frame (`:122`) with no
-  `set_xlim/ylim/zlim` anywhere in the file, and ticks stripped (`:141-143`). Meanwhile
-  the shipped config has `v_com = (0.375, 0.125, 0.5)`, so the whole triple coasts out of
-  frame while the autoscale chases it.
+## Demo configuration (`Runge_kutta.py:164-169`)
 
-Benchmark — Chenciner–Montgomery figure-eight (G=1, m=1, T=6.32591398), one period:
+Three bodies, masses 1 / 3 / 4, positions (1,1,2) (1,2,1) (2,1,1), velocities (0,1,0)
+(1,0,0) (0,0,1). Total momentum (3,1,4) over total mass 8, so the centre of mass coasts
+at |v_com| = 0.637. Under a correct integrator this triple **disrupts**: A and C collapse
+to a 0.22 separation while B is ejected. `earth` and `mars` (`:167-168`) are built in SI
+units and never added to `planets`.
 
-| | closure error | relative energy drift |
-|---|---|---|
-| this repo today | 2.95 | 44.9% |
-| + position fix only | 1.3e-03 | 2.8e-10 |
-| + simultaneous stepping | 1.1e-04 | 2.0e-14 |
+## Testing
 
-That test is the cheapest available definition of "working" here; `todo.md` item 3
-proposes adopting it, with threshold caveats.
+None. No test file, no CI, no assertion anywhere in the repo. This is the reason two
+successive integrator "fixes" shipped without anyone noticing they didn't work. The
+recommended acceptance test is the Chenciner–Montgomery figure-eight closure check —
+constants and measured thresholds are in `todo.md` task 2.
 
-Non-obvious and worth keeping: the shipped config's positions and velocities are cyclic
-permutations, and under a correct integrator the three pair separations stay identical to
-9 decimal places — a bounded, cyclic-symmetric equilateral triple, not the escape it
-currently resembles.
+## Review docs
 
-## History
-Five commits. `e333961` (2026-05-30) is the only substantial code — all of it, in one
-push. `10dd819` (2026-09-30) is a one-line physics fix from the doer agent. The other
-three are automation doc passes. `_INDEX.md:60` lists this repo at "289 LOC, Runge-Kutta
-integrator"; ~110 of those lines are the dead files above, and the integrator is the part
-that does not work.
+`todo.md` (ranked tasks), `cron_brief_latest.md` (latest brief), `last_run.json`
+(machine-readable record). Rewritten by the daily routine; the routine does not touch
+source.
