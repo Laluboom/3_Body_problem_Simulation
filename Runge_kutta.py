@@ -1,6 +1,4 @@
 import math
-import matplotlib.pyplot as plt  # noqa: F401
-from matplotlib.animation import FuncAnimation  # noqa: F401
 
 # convert all values into SI units (fix g indirectly?)
 # find the lagrange points and closest one error rate
@@ -160,25 +158,31 @@ def animate(frame, planets, ax, method):
     # ax.figure(figsize=(8, 8))
     ax.grid(False)
 
-# x, y, z, radius, color, mass, vx=0, vy=0, vz=0
-planet_A = Planet(1, 1, 2, 0.1, "red", 1, 0, 1, 0)
-planet_B = Planet(1, 2, 1, 0.1, "green", 3, 1, 0, 0)
-planet_C = Planet(2, 1, 1, 0.1, "blue", 4, 0, 0, 1)
-earth = Planet( 1.496e11, 0, 0, 6.371e6, "blue", 5.972e24, 29297, 0)
-mars = Planet( 2.067e11, 0, 0, 3.397e6, "red", 6.42e23, 24130, 0)
-planets = [planet_A, planet_B, planet_C]
+def main():
+    import matplotlib.pyplot as plt
+    from matplotlib.animation import FuncAnimation
 
-fig = plt.figure()
-ax_rk = fig.add_subplot(111, projection="3d")
+    # x, y, z, radius, color, mass, vx=0, vy=0, vz=0
+    planet_A = Planet(1, 1, 2, 0.1, "red", 1, 0, 1, 0)
+    planet_B = Planet(1, 2, 1, 0.1, "green", 3, 1, 0, 0)
+    planet_C = Planet(2, 1, 1, 0.1, "blue", 4, 0, 0, 1)
+    earth = Planet( 1.496e11, 0, 0, 6.371e6, "blue", 5.972e24, 29297, 0)
+    mars = Planet( 2.067e11, 0, 0, 3.397e6, "red", 6.42e23, 24130, 0)
+    planets = [planet_A, planet_B, planet_C]
 
-ani_rk = FuncAnimation(
-    fig,
-    animate,
-    frames=range(100),
-    fargs=(planets, ax_rk, "runge_kutta"),
-    interval=50
-)
+    fig = plt.figure()
+    ax_rk = fig.add_subplot(111, projection="3d")
 
-plt.show()
+    ani_rk = FuncAnimation(
+        fig,
+        animate,
+        frames=range(100),
+        fargs=(planets, ax_rk, "runge_kutta"),
+        interval=50
+    )
 
-plt.show()
+    plt.show()
+
+
+if __name__ == "__main__":
+    main()

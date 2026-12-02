@@ -30,7 +30,7 @@ is making.
 
 ---
 
-### 1. `[QUICK WIN ~15min]` Guard the demo behind `__main__` — `Runge_kutta.py:163-184`
+### 1. `[DONE 2026-12-02]` Guard the demo behind `__main__` — `Runge_kutta.py:163-184`
 
 Lines 163-184 build planets, create a figure, start `FuncAnimation` and call `plt.show()`
 **at module import time**. Consequence: you cannot `import Runge_kutta` to test the
