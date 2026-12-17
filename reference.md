@@ -1,73 +1,81 @@
 # Reference — 3 Body Problem Simulation
 
-**What it is:** a ~185-line single-file Newtonian N-body simulation in 3D with a
-hand-rolled Runge–Kutta integrator and a matplotlib 3D animation. Not a stub — the
-physics, the integrator and the animation all exist and are wired together. Reviewed
-2026-12-02.
+**State as of 2026-12-17: early-stage, single working file, no tests, integrator broken.**
+Verdict: REVIVE (fourth consecutive — see `todo.md` for the condition attached).
 
-**State:** runs, animates, and is **numerically wrong**. The integrator is first-order
-(measured convergence order ≈ 1.1–1.4) despite being written as RK4, and momentum is not
-conserved. See `todo.md` for the measured table and the root cause.
+## What this is
+
+A 3D gravitational N-body simulation in plain Python + `math`, animated with
+matplotlib's `FuncAnimation`. One real source file. Nine commits total, five of which are
+automated review notes.
 
 ## Layout
 
-| path | what it is |
-|---|---|
-| `Runge_kutta.py` | the whole project: `Planet`, forces, `runge_kutta_step`, `simulate`, `animate`, demo config, animation |
-| `formulas.py` | dead first draft. Prints on import. `G = 6.67408e-11`, contradicting `Runge_kutta.py:37` |
-| `Position_Vector_Subtraction.java` | dead. Java vector class, unused by the Python |
-| `matplotlib_guide.py` | dead. 17-line matplotlib 3D scratch pad |
-| `requirements.txt` | one line: `matplotlib` |
+| File | Lines | State |
+|---|---|---|
+| `Runge_kutta.py` | 188 | The project. Planet class, Newtonian force, RK4 step, 3D animation. |
+| `formulas.py` | 46 | Dead. Earlier draft; duplicate `Planet`, stub RK functions, prints on import, `G = 6.67e-11`. |
+| `matplotlib_guide.py` | 17 | Dead. Scratch notes on 3D axes. |
+| `Position_Vector_Subtraction.java` | 49 | Dead. Unused Java vector arithmetic. |
+| `requirements.txt` | 1 | `matplotlib`, unpinned. |
 
-Only `Runge_kutta.py` is live. The other three have not been touched since the initial
-commit (`e333961`).
+The three dead files have not been touched since the initial commit.
 
 ## How to run
 
 ```bash
-pip install -r requirements.txt     # matplotlib; not installed in the review env
+pip install -r requirements.txt
 python3 Runge_kutta.py
 ```
 
-Opens a matplotlib window and animates 100 frames at `dt = 0.01` (`Runge_kutta.py:126`,
-`:177`), i.e. **t_end = 1.0** time units. Needs a display.
+Since `3cb6760` the demo is behind `if __name__ == "__main__"` and the matplotlib imports
+live inside `main()`, so `import Runge_kutta` works headless with no matplotlib installed
+— which is how all physics measurement in these reviews is done. matplotlib is **not**
+installed in the review environment, so the animation itself has never been viewed by an
+automated review; every claim here comes from running the physics directly.
 
-Caveat: the demo config, the figure, `FuncAnimation` and `plt.show()` all live at module
-top level (lines 163-184), so importing the module *starts the animation*. The physics
-cannot currently be exercised without matplotlib and a display — `todo.md` task 1.
+## Conventions
 
-## Physics as written
+- `G = 1.0` (`Runge_kutta.py:35`), set by `10dd819`. The file's own header comment
+  (`:3`) wishes for SI units; the repo went the other way and nobody wrote that down.
+  The `earth`/`mars` bodies at `:169-170` are SI leftovers and are unused.
+- Units are dimensionless throughout; `dt = 0.01` hardcoded in `animate` (`:124`).
+- Each `Planet` accumulates its full trail in `orbit_rk`; `animate` redraws all of it
+  every frame.
 
-- `G = 1.0` (`Runge_kutta.py:37`) — dimensionless units. Was `1e-11` until `10dd819`.
-- `gravitational_force` (`:39-49`) — plain Newtonian 1/r², **no softening**. Divides by
-  `distance_squared` at line 45, so coincident bodies raise `ZeroDivisionError`. The
-  shipped demo reaches a min pair separation of 0.117 (forces ~70× their initial value),
-  so this is reachable, not theoretical.
-- `runge_kutta_step` (`:51-108`) — four force evaluations per body per step, but the
-  stage velocities are captured one slot late and the position sum omits `v0`. First
-  order in practice.
-- `simulate` (`:121-123`) — steps bodies **sequentially**, committing each before the
-  next, so bodies see partially-advanced neighbours. Breaks momentum conservation.
-- `method` argument on `simulate`/`animate` is never read — leftover from an intended
-  Euler-vs-RK4 comparison that was never built.
+## Known state of the physics
 
-## Demo configuration (`Runge_kutta.py:164-169`)
+Measured on HEAD today, not inherited:
 
-Three bodies, masses 1 / 3 / 4, positions (1,1,2) (1,2,1) (2,1,1), velocities (0,1,0)
-(1,0,0) (0,0,1). Total momentum (3,1,4) over total mass 8, so the centre of mass coasts
-at |v_com| = 0.637. Under a correct integrator this triple **disrupts**: A and C collapse
-to a 0.22 separation while B is ejected. `earth` and `mars` (`:167-168`) are built in SI
-units and never added to `planets`.
+- **The integrator is first-order, not 4th-order.** Observed convergence order of the
+  energy drift is 1.0–1.4 against a textbook RK4's 5.0. On the figure-eight at dt=0.001:
+  closure 4.56e-02, relative energy drift 7.96e-03. Cause is an off-by-one in the stage
+  pairing at `:60-104`.
+- **Momentum is not conserved.** `simulate` (`:119-121`) advances bodies one at a time,
+  so each sees its predecessors already moved. On the demo config at dt=0.01, t=1.0,
+  momentum drift is 3.89e+01 against `|P₀| = 5.0990` — larger than the momentum itself.
+- `update_position` (`:22-25`) and `update_velocity` (`:27-33`) are dead — zero call
+  sites. The `method` parameter (`:119, 123`) is never read.
+- No softening in `gravitational_force` (`:37-47`): coincident bodies raise
+  `ZeroDivisionError`. Not reached by the bundled demo, which survives to t=40.
+- **No tests exist.** This is the root cause of the repeat failures: `bf77315` verified
+  itself on a single free body at zero force, where any stage weighting passes.
 
-## Testing
+## The bundled demo configuration
 
-None. No test file, no CI, no assertion anywhere in the repo. This is the reason two
-successive integrator "fixes" shipped without anyone noticing they didn't work. The
-recommended acceptance test is the Chenciner–Montgomery figure-eight closure check —
-constants and measured thresholds are in `todo.md` task 2.
+`Runge_kutta.py:166-168` is a **Lagrange equilateral homographic solution** — three
+bodies on an equilateral triangle (pair separations all 1.41421 at t=0), which is an
+exact solution for arbitrary masses, so the 1/3/4 split does not break it. Correctly
+integrated, the triangle stays equilateral to machine epsilon while pulsating (AB: 1.414
+→ 1.131 → 0.690 → 1.501 → 0.390 → 1.003 at t = 0…8).
 
-## Review docs
+Masses 1/3/4 give `(m₁m₂+m₁m₃+m₂m₃)/(Σm)² = 19/64 = 0.297`, far above the Gascheau bound
+of `1/27`, so the configuration is linearly unstable and rounding error grows out of it
+at λ ≈ 3.5 (one order of magnitude per 0.66 time units; O(1) by t≈10). That makes the
+demo a ready-made Lyapunov-exponent experiment — the thing the header comment at `:7`
+asks for.
 
-`todo.md` (ranked tasks), `cron_brief_latest.md` (latest brief), `last_run.json`
-(machine-readable record). Rewritten by the daily routine; the routine does not touch
-source.
+Two earlier reviews disagreed about this. 2026-11-01 called it bounded and symmetric
+(right); 2026-12-02 retracted that and called it a disruption (wrong — it measured with
+the sequential-stepping bug still present, which destroys the symmetry well before
+physics does).

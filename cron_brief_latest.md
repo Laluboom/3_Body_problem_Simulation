@@ -1,102 +1,81 @@
-# Daily brief — 3_Body_problem_Simulation (2026-12-02)
+# Daily brief — 3_Body_problem_Simulation — 2026-12-17
 
-**Verdict: REVIVE**, with a changed plan. Next review ~2026-12-12.
+**Verdict: REVIVE** (fourth consecutive, and stated in `todo.md` as the last one on faith)
 
 ## What I looked at
 
-`git log` (7 commits total), then all four source files end to end: `Runge_kutta.py`
-(the whole live project, 185 lines), plus the three dead ones — `formulas.py`,
-`Position_Vector_Subtraction.java`, `matplotlib_guide.py`. Then the previous review's
-`todo.md`, which was unusually specific and full of measured numbers, so I set out to
-reproduce them.
+All nine commits, `Runge_kutta.py` in full (188 lines), the three dead files, the README,
+and the 2026-11-01 and 2026-12-02 review notes. matplotlib is not installed here and this
+is not a web project, so **no browser or visual check** — but the module imports cleanly
+headless since `3cb6760`, so I measured the physics directly: I imported the repo's own
+`Planet`, `gravitational_force` and `simulate` into a scratch harness and ran them
+against a textbook RK4 reference I wrote alongside, plus two partial-fix variants.
 
-matplotlib is not installed in this environment, so `python3 Runge_kutta.py` dies at
-line 2 before touching any physics — no animation to look at, and this is not a web
-project, so no browser check. Instead I injected a stub matplotlib into `sys.modules`,
-imported the repo's real `Planet` / `gravitational_force` / `simulate` verbatim, wrote
-an independent textbook RK4 reference, and ran both on the Chenciner–Montgomery
-figure-eight orbit for one full period.
+## Verifying the previous review
 
-## The headline
+The 2026-12-02 diagnosis was right and I reproduced its headline numbers to three
+significant figures: figure-eight closure 4.556e-02 and energy drift 7.960e-03 at
+dt=0.001, convergence order 1.0–1.4 against a correct RK4's 5.0. The integrator really
+is first-order, for the off-by-one stage-pairing reason it identified. Its predicted
+post-fix numbers (1.28e-03 closure, 1.09e-04 with both fixes) also came out exactly as
+stated. That review did real work.
 
-**The integrator fix that shipped on 2026-11-01 (`bf77315`) did not work.** Its commit
-message is accurate about what it changed and the 1.5× position overshoot really is
-gone, but the scheme is still **first order**:
+**But it also struck a true claim from the record using bad data**, and that false
+correction was sitting in `todo.md` as an instruction to the next implementer. It
+declared the bundled demo config "a disruption" where "A and C collapse into a tight pair
+while B is flung out," retracting the 2026-11-01 reading that it was a bounded symmetric
+triple. Its numbers reproduce *exactly* from my pairing-fix-only variant — the one that
+still carries the sequential-stepping bug that same review had just diagnosed as its own
+task 4. It measured with a known-broken integrator and then corrected the record with the
+result. Under a fully correct integrator the three separations are equal to **1.2e-13**.
+The collapse is an artifact.
 
-| dt | closure (HEAD) | energy drift (HEAD) | closure (correct RK4) | energy drift (correct) |
-|---|---|---|---|---|
-| 0.02 | 9.12e-01 | 24.1% | 7.52e-03 | 8.4e-08 |
-| 0.01 | 4.67e-01 | 9.24% | 5.20e-03 | 2.6e-09 |
-| 0.005 | 2.29e-01 | 4.20% | 1.16e-03 | 8.2e-11 |
-| 0.001 | 4.56e-02 | 0.80% | 1.09e-04 | 1.6e-14 |
+## The actually interesting finding
 
-Observed convergence order of the energy drift: **HEAD ≈ 1.1–1.4, correct RK4 ≈ 5.0.**
-The previous TODO predicted this fix would land at 1.3e-03 closure / 2.8e-10 drift. The
-real numbers are 4.6e-02 and 8.0e-03 — seven orders of magnitude off on energy. I've
-replaced that table in `todo.md` with one measured on HEAD.
+The demo configuration at `Runge_kutta.py:166-168` is a **Lagrange equilateral
+homographic solution** — an exact three-body solution that holds for arbitrary masses,
+which is why the 1/3/4 mass split doesn't break it. Integrated correctly the triangle
+stays equilateral to machine epsilon while pulsating by about 4× (AB: 1.414 → 1.131 →
+0.690 → 1.501 → 0.390 → 1.003 over t=0…8). And masses 1/3/4 sit far outside the Gascheau
+stability bound (19/64 = 0.297 vs 1/27), so the symmetry is linearly unstable: rounding
+error grows out of it at λ ≈ 3.5, one order of magnitude per 0.66 time units, reaching
+O(1) by t≈10.
 
-## Why it keeps happening, and the root cause
+**The repo's own demo is already the Lyapunov-exponent experiment that
+`Runge_kutta.py:7` asks for as a research note.** Nobody noticed because the integrator
+destroys the symmetry thousands of times faster than physics does, and because
+`ax.clear()` re-autoscales every frame while lines 145-147 strip the ticks that would
+have shown the pulsation — so the viewer sees a roughly constant blob.
 
-Two reasons, and they compound.
+## What I'm proposing, and why the ordering changed again
 
-First, **there is no test anywhere in this repo** — no test file, no CI, not a single
-assertion. `bf77315` verified itself with one free body at zero force. At zero force the
-stage weights sum to 6 under *both* the correct and the incorrect weighting, so that
-test passes for any weighting. It could not have caught the remaining error.
+The one thing that explains three failed rounds: **there is no test, so a wrong fix is
+indistinguishable from a right one.** `bf77315` verified itself on a single free body at
+zero force, where the RK4 stage weights sum to 6 regardless of pairing and *any*
+weighting passes.
 
-Second, the actual defect is subtler than "a missing backup." The code advances the
-velocity for a stage and *then* captures it as that stage's velocity, so every name is
-shifted one slot: `v1` at `Runge_kutta.py:68` is really RK4's stage-2 velocity, `v2` at
-`:82` is stage 3, `v3` at `:96` is stage 4, and `v4` at `:102` is the final averaged
-velocity — not a stage velocity at all. The position update at `:104-106` therefore sums
-`(kv2 + 2·kv3 + 2·kv4 + v_next)` where RK4 needs `(v0 + 2·kv2 + 2·kv3 + kv4)`. The first
-term has to be the untouched `v0`. The weights still total 6, which is exactly why this
-is quietly first-order rather than visibly divergent. The same shift corrupts the stage
-positions at `:65-67` and `:79-81`.
+The previous review drew the same conclusion and specified a figure-eight test with a
+hand-tabulated threshold table and a two-phase momentum assertion. I'm replacing it with
+something strictly better that fell out of the Lagrange finding: **assert the three pair
+separations stay equal.** Because the symmetry commutes with the integrator, this is
+exact at *any* timestep, so it tests structure rather than accuracy — no reference
+trajectory, no period constant, and **20 steps at dt=0.05 is enough**, where HEAD spreads
+1.7e+00 and a correct integrator holds 5.6e-15. Fifteen orders of signal, instant to run.
+Crucially it is also red for a *partial* fix, which the zero-force check was not.
 
-I implemented the corrected pairing against the repo's own force function and measured
-it: order 5.03, energy drift 9.3e-15 at dt=0.001. ~15 lines in one function.
-
-The second structural bug from the last review is real and I reproduced it.
-`simulate()` at `:121-123` commits each body's new position before stepping the next, so
-`planet_B` sees `planet_A` already advanced. On the shipped demo config momentum drift is
-**38.9 against |P₀| = 5.1** today, 3.5e-02 with the pairing fixed, and 6.8e-15 with
-synchronized stages.
-
-## What I'm proposing
-
-I inverted the ordering. The last two reviews put the integrator fix first; it shipped
-twice and failed twice. So:
-
-1. **[QUICK WIN ~15min]** Wrap `Runge_kutta.py:163-184` in `if __name__ == "__main__":`
-   and drop the duplicate `plt.show()`. Right now the demo config, figure, animation and
-   `plt.show()` all run at import time, which is why I had to fake matplotlib to measure
-   anything. This is the hard prerequisite for a test.
-2. **[TEST]** The figure-eight closure test, with today's numbers written in as the
-   baseline and honest thresholds: `closure < 5e-3` / `energy drift < 1e-12` fail on HEAD
-   and pass after task 3. Add the momentum assertion only after task 4 — it fails with
-   task 3 alone.
-3. **[BUG]** The off-by-one stage pairing.
-4. **[BUG]** Synchronized stage sweeps across all bodies.
-5. **[CHORE]** Delete the ~110 lines of dead weight.
-
-Tasks 1→3 are one session and the repo is genuinely correct at the end of it.
-
-## One correction to the record
-
-The previous TODO claimed the shipped demo config is "a bounded, cyclic-symmetric
-equilateral triple" whose pair separations "stay identical to 9 decimal places," and
-recommended a ±2 axis box on that basis. Measured under a correct integrator, that's
-false: separations are 1.1179 / 1.1220 / 1.1374 at t=1 (spread 2e-02, not 1e-09) and
-5.048 / 0.217 / 4.872 at t=6 — bodies A and C collapse into a tight pair while B is
-ejected. Subtracting `v_com` doesn't bound it either; in the COM frame a body reaches
-x ≈ 11, y ≈ −10.9 by t=8. It's a disruption, which is a fine chaotic demo, but it won't
-sit in a ±2 box. I've struck the claim and put the real extents in `todo.md`.
+That is task 1, a genuine 15-minute quick win. Task 2 merges the previous review's tasks
+3 and 4 into one synchronized `rk4_step(planets, dt)` rewrite, because the new test goes
+green only when both defects are gone and splitting them creates throwaway work on a
+signature that has to change anyway. The momentum evidence for the sequential bug is
+stark: drift of 3.89e+01 against a total momentum of 5.0990. Tasks 3–5 are the
+figure-eight accuracy complement, the dead-code sweep plus the record correction, and
+making the animation actually show the pulsation it currently hides.
 
 ## Honest note on the verdict
 
-This is the third consecutive REVIVE. I still think it's right — this is not a
-markdown-only stub, it's real working code two small changes away from correct, and I've
-verified both changes myself. But I wrote a downgrade condition into `last_run.json`: if
-the next session ships task 3 and the figure-eight gate still fails, PARK it rather than
-REVIVE a fourth time.
+Four REVIVEs with two failed fixes is the point at which a repo normally earns a RETIRE.
+I'm not calling it, for one reason: the failures were all the same failure — unverifiable
+fixes — and there is now a cheap test that cannot be faked. The physics is real, the
+root cause is pinned, and the remaining work is one session. If the next round ships task
+1 and task 2 and the equilateral test is green, this stops being a stub. If it doesn't,
+retire it.
