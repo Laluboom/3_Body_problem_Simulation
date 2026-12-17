@@ -41,7 +41,7 @@ Nobody noticed because the integrator destroys the symmetry long before physics 
 
 ---
 
-### 1. `[QUICK WIN ~15min]` Add `test_equilateral.py` — the oracle that ends the guessing
+### 1. `[DONE 2026-12-17]` Add `test_equilateral.py` — the oracle that ends the guessing
 
 Build the three bodies from `Runge_kutta.py:166-168`, step to t=1.0, compute the three
 pair separations, assert `max(seps) - min(seps) < 1e-9`. Print the spread either way.
